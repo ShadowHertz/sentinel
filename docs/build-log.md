@@ -1,0 +1,62 @@
+# Build log
+
+## Early build (before Aug 2026)
+- Pi 4 set up headless: Raspberry Pi OS Lite 64-bit, SSH over `wlan0`.
+- Kismet installed and running as a systemd service, fed by `gpsd`.
+- **Display saga:** the 4" HDMI panel has no EDID and needed forced HDMI timings plus firmware rotation. An X11/browser kiosk came up rotated 90°/180° off with ghost X servers, so X11 was dropped entirely.
+- First dashboard: a Python + `rich` text readout on the framebuffer console (tty1), themed Flipper-orange.
+
+## Aug 15, 2026: touch works, touch UI built
+- Touch enabled with the stock `ads7846` overlay. The vendor's install scripts were *not* used, because they overwrite the whole boot config.
+- Confirmed pygame works on KMS/DRM with no X server, and worked out the rotation and touch-coordinate transforms.
+- Discovered the panel reports **one coordinate per tap, with no motion events**, so drag and scroll are impossible. Every screen was redesigned around taps.
+- Built the touch UI, validating each screen on the device:
+  1. Home HUD (corner brackets, radar sweep, pulsing status dot)
+  2. Start/Stop Scan, controlling the Wi-Fi and BLE data sources through the Kismet API
+  3. Paginated device list with tap-to-cycle sorting
+  4. Tap to lock onto a device
+  5. RSSI "heartbeat" tracker with a cyan→green→orange→red proximity gradient, smoothed with an exponential moving average
+- Scanning deliberately does **not** start at boot, only when START SCAN is tapped.
+
+## Aug 18, 2026: field hotspot
+- Added a third radio (RTL88x2BU) purely as an access point, set up as a NetworkManager connection profile. It's off by default and brought up manually.
+- Kept completely separate from `wlan0` so the only existing remote-access path is never at risk.
+- Uses a unique Wi-Fi password, never the login password, since WPA handshakes can be cracked offline from a passive capture.
+- Confirmed working end to end from a phone over SSH.
+
+## Sep 8, 2026: outdoor GPS
+- Outdoor fixes kept failing. The root cause was the ALFA antenna desensing the GPS receiver.
+- Moving the GPS onto a USB extension cable fixed it immediately.
+
+## Sep 9, 2026: geotagging, UI round 2
+- Proved per-device GPS tagging works end to end using Kismet's **virtual GPS source** indoors: 67 of 86 live devices were tagged within about 30 seconds.
+- Found the real nested field path for device location in Kismet's own web UI code.
+- Added Home-screen quick buttons (Scan, Track) and **long-press** on device rows: tap locks a device, long-press locks it and jumps to the tracker.
+- Added a Device Details screen, a live GPS screen, a scan-status dot on every screen, battery % support, and idle auto-dim/sleep.
+- Learned the hard way that killing the pygame process uncleanly wedges the display until a reboot.
+
+## Oct 23, 2026: threading, field mode, log storage
+- Fixed animation stutter by moving all network polling (Kismet, battery, device list, tracker, scan commands) into a background thread.
+- Traced a tracker button that "didn't work" to a ~30 px touch offset, not a code bug, and gave it a more forgiving hit area.
+- Rebuilt the tracker's spectrum view to plot raw dBm scaled to the recent range.
+- **Field mode:** `field-on` / `field-off` / `field-status` scripts toggle a read-only overlay root filesystem, so a hard power cut can't corrupt the OS.
+- Kismet logs moved to a dedicated USB stick.
+- First battery board turned out to be dead; ordered a PiSugar 3 Plus.
+
+## Late Oct 2026: encrypted capture vault
+- Kismet logs now live in an encrypted vault that is locked at every boot.
+- A systemd condition keeps Kismet from starting until the vault is unlocked.
+
+## Nov 3, 2026: battery, clock, vault feedback
+- PiSugar 3 Plus installed. It boots the Pi on battery, and the on-screen charge level works.
+- Safe shutdown at 15% battery, so a flat battery never cuts power mid-write.
+- The PiSugar's real-time clock read 2022. Set it from network time, and added `rtc-sync` (a boot service plus a 6-hour timer) so offline boots still get the right time. Files in [config/rtc-sync/](../config/rtc-sync/).
+- After a reboot the UI just said "connection refused": the vault was locked, so systemd had skipped Kismet. The Home screen now says **VAULT LOCKED** or **KISMET DOWN** with the command that fixes it.
+- Fixed the charging indicator, which could miss the PiSugar's second reply.
+
+## Next
+- [ ] Test an offline boot with the RTC
+- [ ] Check auto-dim on this panel
+- [ ] Touch recalibration (edge accuracy)
+- [ ] Make `wlan0` the field hotspot and retire the extra dongle
+- [ ] Enclosure with the GPS separated from the Wi-Fi antenna

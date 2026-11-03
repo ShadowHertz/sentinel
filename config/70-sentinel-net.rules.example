@@ -1,0 +1,8 @@
+# /etc/udev/rules.d/ - give the USB radios stable names so they never swap after a reboot.
+# Replace the XX addresses with your adapters' MACs (`ip link` shows them).
+
+# ALFA capture adapter -> "sniffer"
+SUBSYSTEM=="net", ACTION=="add", ATTR{address}=="XX:XX:XX:XX:XX:XX", NAME="sniffer"
+
+# Hotspot adapter -> "hotspot"
+SUBSYSTEM=="net", ACTION=="add", ATTR{address}=="YY:YY:YY:YY:YY:YY", NAME="hotspot"

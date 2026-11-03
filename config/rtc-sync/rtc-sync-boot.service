@@ -1,0 +1,12 @@
+[Unit]
+Description=Set clock from PiSugar RTC when offline
+After=pisugar-server.service
+Wants=pisugar-server.service
+Before=kismet.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rtc-sync boot
+
+[Install]
+WantedBy=multi-user.target

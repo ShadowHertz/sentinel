@@ -1,0 +1,23 @@
+# Captures and logs - contain other people's device data and GPS positions. Never upload.
+*.kismet
+*.kismet-journal
+*.pcap
+*.pcapng
+*.wiglecsv
+kismet-logs/
+logs/
+
+# Credentials
+.kismet-readout.conf
+*.conf.local
+*secret*
+*password*
+
+# Python / OS
+__pycache__/
+*.pyc
+Thumbs.db
+desktop.ini
+
+# Old local snapshot, superseded by src/sentinel_ui.py
+sentinel_ui.pre-threading.py

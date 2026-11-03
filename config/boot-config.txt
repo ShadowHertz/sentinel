@@ -1,0 +1,22 @@
+# SENTINEL display + touch settings for /boot/firmware/config.txt
+# Waveshare 4" HDMI LCD (800x480, EDID-less) on a Raspberry Pi 4, Raspberry Pi OS Trixie.
+#
+# APPEND these to your existing config.txt - don't replace the file.
+# (The panel vendor's install scripts overwrite the whole file; don't run them.)
+
+# --- display: forced timings for the EDID-less panel ---
+dtoverlay=vc4-fkms-v3d
+hdmi_group=2
+hdmi_mode=87
+hdmi_timings=480 0 40 10 80 800 0 13 3 32 0 0 0 60 0 32000000 3
+hdmi_drive=1
+hdmi_force_hotplug=1
+display_rotate=1
+
+# --- resistive touch (XPT2046) using the stock ads7846 overlay ---
+dtoverlay=ads7846,cs=1,penirq=25,penirq_pull=2,speed=50000,keep_vref_on=0,swapxy=0,pmax=255,xohms=150,xmin=200,xmax=3900,ymin=200,ymax=3900
+
+# Plus, at the end of the single line in /boot/firmware/cmdline.txt:
+#   fbcon=rotate:2
+# (flips the text console 180 degrees because this unit's panel is mounted upside down;
+#  the pygame UI does its own 180-degree flip since it doesn't inherit this)

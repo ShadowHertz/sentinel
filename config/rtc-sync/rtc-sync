@@ -1,0 +1,12 @@
+#!/bin/sh
+# Install to /usr/local/bin/rtc-sync (chmod 755). Talks to pisugar-server on 127.0.0.1:8423.
+# boot: no NTP sync -> set system clock from PiSugar RTC
+# save: NTP synced  -> refresh PiSugar RTC from system clock
+pis() { printf "%s\n" "$1" | /usr/bin/nc -q 1 127.0.0.1 8423; }
+for i in $(seq 1 15); do pis "get rtc_time" | grep -q rtc_time && break; sleep 1; done
+synced=$(timedatectl show -p NTPSynchronized --value)
+case "$1" in
+  boot) if [ "$synced" = "yes" ]; then echo "NTP synced, leaving clock alone"; else pis rtc_rtc2pi; echo "clock set from RTC: $(date)"; fi ;;
+  save) if [ "$synced" = "yes" ]; then pis rtc_pi2rtc; echo "RTC refreshed from NTP"; else echo "no NTP sync, RTC left alone"; fi ;;
+  *) echo "usage: rtc-sync boot|save"; exit 1 ;;
+esac
