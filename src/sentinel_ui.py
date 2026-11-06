@@ -292,6 +292,7 @@ STATE_TRACKER = "tracker"
 STATE_DEVICE_DETAIL = "device_detail"
 STATE_GPS = "gps_screen"
 STATE_POWER = "power"
+STATE_ALERTS = "alerts"
 state = STATE_HOME
 
 power_pending = None  # None, "shutdown", "restart"
@@ -431,6 +432,15 @@ def draw_home(elapsed):
 
     draw_glow_text(canvas, data["dev"], font_hero, ORANGE_HI, ORANGE_DIM, cx, 220)
     draw_center_text(canvas, "DEVICES", font_med, ORANGE, cx, 300)
+
+    if alerts_unseen:
+        word = "ALERT" if alerts_unseen == 1 else "ALERTS"
+        badge = font_small.render(f"! {alerts_unseen} NEW {word}", True, RED)
+        badge.set_alpha(pulse(elapsed, speed=4, lo=120))
+        badge_rect = badge.get_rect(center=(cx, 352))
+        pygame.draw.rect(canvas, BLACK, badge_rect.inflate(16, 8), border_radius=6)
+        pygame.draw.rect(canvas, RED, badge_rect.inflate(16, 8), width=1, border_radius=6)
+        canvas.blit(badge, badge_rect)
 
     draw_center_text(canvas, data["wifi"], font_big, ORANGE_HI, cx - 110, 430)
     draw_center_text(canvas, "Wi-Fi", font_small, ORANGE, cx - 110, 478)
@@ -965,6 +975,120 @@ def draw_gps(elapsed):
     draw_center_text(canvas, "LIVE - updates every few seconds", font_tiny, ORANGE, W // 2, H - 56)
     draw_center_text(canvas, "TAP ANYWHERE FOR BACK", font_tiny, ORANGE, W // 2, H - 28)
 
+# --- Alerts -------------------------------------------------------------------
+# Kismet's own IDS alerts (deauth floods, spoofed APs, ...). Field names and the
+# wrapped last-time endpoint were confirmed against /usr/share/kismet/httpd/js.
+ALERTS_MAX = 200
+ALERT_ROW_H = 96
+ALERT_LIST_BOTTOM = H - 80
+alerts_per_page = (ALERT_LIST_BOTTOM - LIST_TOP) // ALERT_ROW_H
+alerts_list = []        # newest first; replaced by rebinding, never mutated in place
+alerts_hashes = set()
+alerts_since = 0        # Kismet's timestamp from the previous poll
+alerts_unseen = 0       # non-system alerts that arrived while not on the Alerts screen
+alerts_page = 0
+alerts_last_poll = 0
+alerts_poll_interval = 3.0
+NO_MAC = "00:00:00:00:00:00"
+
+def poll_alerts():
+    global alerts_list, alerts_since, alerts_unseen
+    resp = api_get(f"/alerts/wrapped/last-time/{alerts_since}/alerts.json")
+    new = []
+    for a in resp.get("kismet.alert.list", []):
+        h = a.get("kismet.alert.hash")
+        if h in alerts_hashes:
+            continue
+        alerts_hashes.add(h)
+        mac = a.get("kismet.alert.transmitter_mac") or a.get("kismet.alert.source_mac") or ""
+        new.append({
+            "header": a.get("kismet.alert.header", "?"),
+            "system": a.get("kismet.alert.class", "") == "SYSTEM",
+            "severity": a.get("kismet.alert.severity", 0) or 0,
+            "text": a.get("kismet.alert.text", ""),
+            "time": a.get("kismet.alert.timestamp", 0) or 0,
+            "mac": "" if mac == NO_MAC else mac,
+        })
+    alerts_since = resp.get("kismet.alert.timestamp", alerts_since)
+    if not new:
+        return
+    new.sort(key=lambda a: a["time"], reverse=True)
+    alerts_list = (new + alerts_list)[:ALERTS_MAX]
+    if state != STATE_ALERTS:
+        alerts_unseen += sum(1 for a in new if not a["system"])
+
+def alert_color(a):
+    # Kismet severities: 0 info, 5 low, 10 medium, 15 high, 20 critical
+    if a["system"] or a["severity"] <= 0:
+        return (130, 130, 130)
+    return RED if a["severity"] >= 10 else ORANGE
+
+def fit_text(text, font, max_w):
+    if font.size(text)[0] <= max_w:
+        return text
+    while text and font.size(text + "...")[0] > max_w:
+        text = text[:-1]
+    return text + "..."
+
+def fmt_alert_time(ts):
+    if not ts:
+        return "?"
+    lt = time.localtime(ts)
+    fmt = "%H:%M:%S" if time.strftime("%Y%m%d", lt) == time.strftime("%Y%m%d") else "%m-%d %H:%M"
+    return time.strftime(fmt, lt)
+
+def alerts_max_page():
+    return max(0, (len(alerts_list) - 1) // alerts_per_page) if alerts_list else 0
+
+def enter_alerts_screen():
+    global state, alerts_page, alerts_unseen
+    alerts_page = 0
+    alerts_unseen = 0
+    state = STATE_ALERTS
+
+def draw_alerts():
+    canvas.fill(BLACK)
+    draw_corner_brackets(canvas, RED)
+    draw_scan_dot(canvas, time.time() - start_time, 20, 18)
+    lst = alerts_list
+    draw_center_text(canvas, f"ALERTS ({len(lst)})", font_med, RED, W // 2, 30)
+    if not lst:
+        draw_center_text(canvas, "No alerts yet", font_med, GREEN, W // 2, H // 2 - 20)
+        draw_center_text(canvas, "Kismet flags deauth floods, spoofed APs", font_tiny, ORANGE, W // 2, H // 2 + 20)
+        draw_center_text(canvas, "and other suspicious activity here", font_tiny, ORANGE, W // 2, H // 2 + 44)
+    page = lst[alerts_page * alerts_per_page:(alerts_page + 1) * alerts_per_page]
+    y = LIST_TOP
+    for a in page:
+        color = alert_color(a)
+        row_rect = pygame.Rect(10, y, W - 20, ALERT_ROW_H - 6)
+        pygame.draw.rect(canvas, (20, 20, 20), row_rect, border_radius=6)
+        pygame.draw.rect(canvas, color, row_rect, width=1 if a["system"] else 2, border_radius=6)
+        when = fmt_alert_time(a["time"])
+        time_w = font_tiny.size(when)[0]
+        draw_left_text(canvas, fit_text(a["header"], font_small, W - 70 - time_w), font_small, color, 20, y + 6)
+        draw_right_text(canvas, when, font_tiny, ORANGE, W - 20, y + 9)
+        if a["mac"]:
+            draw_left_text(canvas, a["mac"], font_tiny, CYAN, 20, y + 34)
+        draw_left_text(canvas, fit_text(a["text"], font_tiny, W - 40), font_tiny, (200, 200, 200), 20, y + 58)
+        y += ALERT_ROW_H
+
+    for rect, label in ((PREV_RECT, "< PREV"), (BACK_RECT, "BACK"), (NEXT_RECT, "NEXT >")):
+        active = not ((label == "< PREV" and alerts_page == 0) or (label == "NEXT >" and alerts_page >= alerts_max_page()))
+        color = ORANGE if active or label == "BACK" else (60, 45, 0)
+        pygame.draw.rect(canvas, color, rect, width=3, border_radius=10)
+        draw_center_text(canvas, label, font_small, color, rect.centerx, rect.centery)
+    if lst:
+        draw_center_text(canvas, f"Page {alerts_page + 1} / {alerts_max_page() + 1}", font_tiny, ORANGE, W // 2, ALERT_LIST_BOTTOM - 4)
+
+def handle_alerts_tap(pos):
+    global state, alerts_page
+    if BACK_RECT.collidepoint(pos):
+        state = STATE_MENU
+    elif PREV_RECT.collidepoint(pos):
+        alerts_page = max(0, alerts_page - 1)
+    elif NEXT_RECT.collidepoint(pos):
+        alerts_page = min(alerts_max_page(), alerts_page + 1)
+
 def get_menu_buttons():
     scanning = data.get("scanning")
     if scanning is True:
@@ -978,10 +1102,15 @@ def get_menu_buttons():
         tracker_label = f"Tracker: {target[:14]}"
     else:
         tracker_label = "Tracker (select a device)"
+    if alerts_unseen:
+        alerts_label, alerts_color = f"Alerts ({alerts_unseen} new)", RED
+    else:
+        alerts_label, alerts_color = "Alerts", ORANGE
     return [
         (scan_label, scan_color, "scan"),
         ("Devices", CYAN, "devices"),
         (tracker_label, RED if locked else (80, 20, 20), "tracker"),
+        (alerts_label, alerts_color, "alerts"),
         ("GPS", GREEN, "gps"),
         ("Power", RED, "power"),
         ("Back", ORANGE, "back"),
@@ -1102,6 +1231,8 @@ def on_pointer_down(raw_pos):
                         print("No device locked -- open Devices and tap one first", flush=True)
                     else:
                         enter_tracker_screen()
+                elif action == "alerts":
+                    enter_alerts_screen()
                 elif action == "gps":
                     state = STATE_GPS
                 elif action == "power":
@@ -1130,6 +1261,9 @@ def on_pointer_down(raw_pos):
         return
     if state == STATE_POWER:
         handle_power_tap(pos)
+        return
+    if state == STATE_ALERTS:
+        handle_alerts_tap(pos)
 
 def on_pointer_up(raw_pos):
     global row_down_time, row_down_idx
@@ -1153,7 +1287,7 @@ def stop_all_sources_on_startup():
 
 def poll_worker():
     """All network I/O runs here so the render loop never blocks on Kismet or PiSugar."""
-    global last_poll, devices_last_poll, tracker_last_poll, detail_last_poll, scan_request
+    global last_poll, devices_last_poll, tracker_last_poll, detail_last_poll, scan_request, alerts_last_poll
     while True:
         if screen_asleep:
             time.sleep(0.25)
@@ -1167,6 +1301,10 @@ def poll_worker():
             if now - last_poll >= poll_interval:
                 last_poll = now
                 poll_kismet()
+            # alerts poll on every screen so the Home badge stays current
+            if not data["error"] and now - alerts_last_poll >= alerts_poll_interval:
+                alerts_last_poll = now
+                poll_alerts()
             if state == STATE_DEVICES and now - devices_last_poll >= devices_poll_interval:
                 devices_last_poll = now
                 refresh_devices()
@@ -1240,6 +1378,8 @@ while running:
         draw_device_detail()
     elif state == STATE_GPS:
         draw_gps(elapsed)
+    elif state == STATE_ALERTS:
+        draw_alerts()
     elif state == STATE_POWER:
         if power_pending and now > power_pending_until:
             power_pending = None
