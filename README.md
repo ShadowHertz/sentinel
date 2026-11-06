@@ -86,7 +86,7 @@ flowchart LR
     T["Resistive touch<br/>ads7846"] --> UI
     BAT["PiSugar 3 Plus<br/>battery + RTC"] -->|pisugar-server| UI
     K -->|logs| V[("Encrypted<br/>capture vault")]
-    UI --> S["4&quot; HDMI panel"]
+    UI --> S["4-inch HDMI panel"]
     P["Phone"] -.->|SSH over field hotspot| PI(("Pi 4"))
 
     classDef radio fill:#1b1f2b,stroke:#00dcff,color:#d8dee9
