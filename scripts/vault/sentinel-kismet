@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Set to the capture user's home (absolute path, so it still works under sudo)
+HOME_DIR="${SENTINEL_HOME:-/home/pi}"
+set -euo pipefail
+if ! mountpoint -q "${HOME_DIR}/captures"; then
+    echo "Capture vault is LOCKED. Run unlock-captures first, so captures are encrypted."
+    exit 1
+fi
+mkdir -p "${HOME_DIR}/captures/kismet"
+cd "${HOME_DIR}/captures/kismet"
+exec kismet --override log_prefix="${HOME_DIR}/captures/kismet/" "$@"

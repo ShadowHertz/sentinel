@@ -117,7 +117,8 @@ The debugging stories behind this build are in **[docs/lessons-learned.md](docs/
 ```
 docs/     hardware, build log, lessons learned, Kismet API notes
 config/   display, touch, udev, hotspot and RTC-sync settings (secrets removed)
-src/      touch UI and helper scripts
+src/      touch UI
+scripts/  on-device helpers: field mode, capture vault, scanner prep, Wi-Fi fallback
 media/    photos and screenshots
 ```
 

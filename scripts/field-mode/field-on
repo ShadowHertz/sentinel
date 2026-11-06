@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+raspi-config nonint do_overlayfs 0
+echo "Field mode ON (read-only) after reboot. Rebooting in 5 seconds, Ctrl+C to cancel."
+sleep 5
+reboot

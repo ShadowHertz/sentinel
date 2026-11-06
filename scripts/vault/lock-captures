@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Set to the capture user's home (absolute path, so it still works under sudo)
+HOME_DIR="${SENTINEL_HOME:-/home/pi}"
+set -euo pipefail
+if ! mountpoint -q "${HOME_DIR}/captures"; then echo "Already locked."; exit 0; fi
+if systemctl is-active --quiet kismet 2>/dev/null; then
+    echo "Stopping the Kismet service first..."; sudo systemctl stop kismet
+fi
+if pgrep -x kismet >/dev/null; then
+    echo "Kismet is still running. Stop it (Ctrl+C in its window), then run lock-captures again."
+    exit 1
+fi
+sync
+fusermount3 -u "${HOME_DIR}/captures" 2>/dev/null || fusermount -u "${HOME_DIR}/captures"
+echo "Locked. Captures are encrypted at rest."

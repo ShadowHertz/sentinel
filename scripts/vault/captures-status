@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Set to the capture user's home (absolute path, so it still works under sudo)
+HOME_DIR="${SENTINEL_HOME:-/home/pi}"
+if mountpoint -q "${HOME_DIR}/captures"; then
+    echo "UNLOCKED  (${HOME_DIR}/captures)"
+    echo "Captures: $(find "${HOME_DIR}/captures" -type f 2>/dev/null | wc -l) files, $(du -sh "${HOME_DIR}/captures" 2>/dev/null | cut -f1)"
+else
+    echo "LOCKED    (run unlock-captures)"
+fi
+echo "Encrypted size on disk: $(du -sh "${HOME_DIR}/.captures-vault" 2>/dev/null | cut -f1)"

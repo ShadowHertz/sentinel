@@ -58,5 +58,6 @@
 - [ ] Test an offline boot with the RTC
 - [ ] Check auto-dim on this panel
 - [ ] Touch recalibration (edge accuracy)
-- [ ] Make `wlan0` the field hotspot and retire the extra dongle
+- [x] `wlan0` falls back to being the field hotspot when home Wi-Fi isn't around ([scripts/wifi-fallback](../scripts/wifi-fallback))
+- [ ] Field-test phone SSH over the fallback hotspot, then retire the extra hotspot dongle
 - [ ] Enclosure with the GPS separated from the Wi-Fi antenna

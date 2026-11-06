@@ -1,0 +1,2 @@
+#!/bin/sh
+if [ "$(raspi-config nonint get_overlay_now)" = "0" ]; then echo "FIELD MODE: ON (read-only)"; else echo "FIELD MODE: OFF (writable)"; fi

@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+mount -o remount,rw /boot/firmware
+raspi-config nonint do_overlayfs 1
+echo "Field mode OFF (writable) after reboot. Rebooting in 5 seconds, Ctrl+C to cancel."
+sleep 5
+reboot

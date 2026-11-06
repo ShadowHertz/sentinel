@@ -1,0 +1,11 @@
+#!/bin/sh
+# At boot: if home Wi-Fi doesn't connect within 45s, turn wlan0 into the field hotspot.
+i=0
+while [ $i -lt 45 ]; do
+    case "$(nmcli -g GENERAL.STATE device show wlan0 2>/dev/null)" in
+        100*) exit 0 ;;
+    esac
+    i=$((i + 1))
+    sleep 1
+done
+nmcli connection up Field-AP

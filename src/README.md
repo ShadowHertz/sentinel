@@ -4,4 +4,4 @@
 
 Kismet credentials are read from `~/.kismet-readout.conf` on the device, which is never committed.
 
-Not here yet: the device's helper scripts (`field-on`/`field-off`/`field-status`, the vault's `unlock-captures`/`lock-captures`, `wifi-fallback`). They'll be added once they're copied off the Pi and checked for secrets.
+The device's helper scripts (field mode, capture vault, scanner prep, Wi-Fi fallback) are in [scripts/](../scripts/).

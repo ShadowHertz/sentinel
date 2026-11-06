@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Set to the capture user's home (absolute path, so it still works under sudo)
+HOME_DIR="${SENTINEL_HOME:-/home/pi}"
+set -euo pipefail
+if mountpoint -q "${HOME_DIR}/captures"; then echo "Already unlocked: ${HOME_DIR}/captures"; exit 0; fi
+gocryptfs -allow_other -nonempty "$@" "${HOME_DIR}/.captures-vault" "${HOME_DIR}/captures"
+mkdir -p "${HOME_DIR}/captures/kismet"
+echo "Unlocked: ${HOME_DIR}/captures"
+echo "Start Kismet with: sentinel-kismet   (or: sudo systemctl start kismet)"
