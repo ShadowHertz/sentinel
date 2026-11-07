@@ -54,7 +54,15 @@
 - After a reboot the UI just said "connection refused": the vault was locked, so systemd had skipped Kismet. The Home screen now says **VAULT LOCKED** or **KISMET DOWN** with the command that fixes it.
 - Fixed the charging indicator, which could miss the PiSugar's second reply.
 
+## Nov 6, 2026: alerts and follower detection
+- New **Alerts** screen. Kismet already detects things like deauth floods and spoofed access points; the app now shows them, newest first, with a badge on the Home screen. Kismet's own system messages are listed in gray and don't trigger the badge.
+- New **Followers** screen. The built-in Bluetooth radio only gives Kismet a device's address and name, so there's no way to recognize what a device is, like an AirTag. Instead the app asks whether a device is *following you*: it flags any device seen in 3 or more places at least 300 m apart over 10+ minutes. Tap a row to hunt it with the tracker; hold a row to mark it as your own. Location history stays in memory only, and the "mine" list is saved inside the encrypted vault.
+- A simulated-walk test mode let the follower logic be tested indoors.
+- The screen now dims after 2 minutes and turns off after 5, up from 30 and 90 seconds.
+
 ## Next
+- [ ] Real-world follower test: GPS fix while actually moving
+- [ ] Finish the hold-to-mark-as-mine test (interrupted when the PiSugar's screws backed out)
 - [ ] Test an offline boot with the RTC
 - [ ] Check auto-dim on this panel
 - [ ] Touch recalibration (edge accuracy)

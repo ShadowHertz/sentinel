@@ -27,6 +27,8 @@ SENTINEL is a Raspberry Pi 4 in your hand that maps the wireless world around yo
 - **GPS geotagging** of every device it hears
 - **Touchscreen UI** built for the field: start/stop scanning, browse devices, lock onto one
 - **RSSI "heartbeat" tracker**: a pulsing proximity display that goes cyan → green → orange → red as you get closer to a locked device
+- **Alerts screen**: shows what Kismet flags, like deauth floods and spoofed access points, with a badge on the Home screen
+- **Follower detection**: flags any device that keeps showing up in different places as you move, a sign that something may be tracking you
 - **Field hotspot** so a phone can SSH in when there's no other network
 - **Runs on battery** (PiSugar 3 Plus) with on-screen charge level, clean low-battery shutdown, and a hardware clock for correct timestamps offline
 - **Encrypted capture vault**: logs live in a vault that's locked at every boot; Kismet won't start until it's unlocked
@@ -52,6 +54,8 @@ Passive wireless monitoring laws vary by country and state. Use it on your own e
 | Touch input on the 4" HDMI panel | ✅ Working |
 | Touch UI: home HUD, scan control, device list, lock-on, tracker | ✅ Working |
 | Device details + live GPS screens | ✅ Working |
+| Kismet alerts screen | ✅ Working |
+| Follower detection | ✅ Working in simulation, real-world test pending |
 | Field hotspot (separate radio) | ✅ Working |
 | Autostart verified across a full cold boot | ✅ Working |
 | Battery (PiSugar 3 Plus), on-screen %, low-battery safe shutdown | ✅ Working |

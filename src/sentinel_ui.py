@@ -293,13 +293,14 @@ STATE_DEVICE_DETAIL = "device_detail"
 STATE_GPS = "gps_screen"
 STATE_POWER = "power"
 STATE_ALERTS = "alerts"
+STATE_FOLLOWERS = "followers"
 state = STATE_HOME
 
 power_pending = None  # None, "shutdown", "restart"
 power_pending_until = 0
 
-IDLE_DIM_SEC = 30
-IDLE_SLEEP_SEC = 90
+IDLE_DIM_SEC = 120     # 2 min untouched -> dim
+IDLE_SLEEP_SEC = 300   # 5 min untouched -> screen off (first tap only wakes)
 last_touch_time = time.time()
 screen_asleep = False
 
@@ -1089,6 +1090,225 @@ def handle_alerts_tap(pos):
     elif NEXT_RECT.collidepoint(pos):
         alerts_page = min(alerts_max_page(), alerts_page + 1)
 
+# --- Follower detection ------------------------------------------------------
+# Flags any device (Bluetooth or Wi-Fi) heard at several places far apart while we
+# move. Kismet's hci0 source records no advertisement data, so this can't say what
+# kind of tracker something is -- only whether it keeps turning up along our route.
+# Sightings use our own GPS fix at the moment a device is heard, and stay in memory.
+FOLLOW_MIN_SEP_M = 300      # a new "place" must be this far from every earlier one
+FOLLOW_MIN_PLACES = 3
+FOLLOW_MIN_SPAN_SEC = 600   # and the sightings must span at least this long
+FOLLOW_MAX_TRACKED = 3000
+FOLLOW_ROW_H = 74
+FOLLOW_LIST_BOTTOM = H - 100
+follow_per_page = (FOLLOW_LIST_BOTTOM - LIST_TOP) // FOLLOW_ROW_H
+FOLLOW_FIELDS = [
+    ["kismet.device.base.key", "key"],
+    ["kismet.device.base.macaddr", "mac"],
+    ["kismet.device.base.commonname", "name"],
+    ["kismet.device.base.phyname", "phy"],
+    ["kismet.device.base.last_time", "last_time"],
+]
+follow_db = {}          # key -> {"mac","name","phy","places","first","last","flagged"}; poll thread only
+follow_rows = []        # display snapshot, rebound each poll
+follow_status = "Waiting for first poll"
+follow_cutoff = 0
+follow_last_poll = 0
+follow_poll_interval = 10.0
+follow_page = 0
+
+# Indoor test mode: while ~/.sentinel-sim-walk exists, pretend we walk north at 5 m/s
+# from a made-up point, so devices sitting at home look like they follow us.
+SIM_WALK = os.path.exists(os.path.expanduser("~/.sentinel-sim-walk"))
+if SIM_WALK:
+    FOLLOW_MIN_SPAN_SEC = 60
+sim_start = time.time()
+
+# Devices the user marked as their own, kept in the encrypted vault (it holds MACs).
+MINE_PATH = os.path.join(CAPTURE_VAULT, "sentinel", "mine.json")
+follow_mine = set()
+mine_loaded = False
+
+def load_mine():
+    global follow_mine, mine_loaded
+    if mine_loaded or not os.path.ismount(CAPTURE_VAULT):
+        return
+    try:
+        with open(MINE_PATH) as f:
+            follow_mine = follow_mine | set(json.load(f))
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print(f"mine list unreadable: {e!r}", flush=True)
+    mine_loaded = True
+
+def save_mine():
+    if not os.path.ismount(CAPTURE_VAULT):
+        print("vault locked -- 'mine' list kept in memory only", flush=True)
+        return
+    try:
+        os.makedirs(os.path.dirname(MINE_PATH), exist_ok=True)
+        tmp = MINE_PATH + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(sorted(follow_mine), f)
+        os.replace(tmp, MINE_PATH)
+    except Exception as e:
+        print(f"could not save mine list: {e!r}", flush=True)
+
+def current_fix():
+    """(lat, lon) of where we are now, or None without a 2D/3D fix."""
+    if SIM_WALK:
+        meters = (time.time() - sim_start) * 5
+        return 41.0 + meters / 111320, -90.0
+    gps = data.get("gps")
+    if not gps or (gps.get("kismet.common.location.fix") or 0) < 2:
+        return None
+    geo = gps.get("kismet.common.location.geopoint")
+    if not geo or len(geo) < 2 or not geo[1]:
+        return None
+    return geo[1], geo[0]
+
+def distance_m(a, b):
+    lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371000 * math.asin(math.sqrt(h))
+
+def raise_follower_alert(e):
+    global alerts_list, alerts_unseen
+    mins = int((e["last"] - e["first"]) // 60)
+    label = e["name"] or e["mac"]
+    alerts_list = ([{
+        "header": "FOLLOWER",
+        "system": False,
+        "severity": 15,
+        "text": f"{label} ({e['phy']}) seen at {len(e['places'])} places over {mins} min",
+        "time": e["last"],
+        "mac": e["mac"],
+    }] + alerts_list)[:ALERTS_MAX]
+    if state != STATE_ALERTS:
+        alerts_unseen += 1
+
+def poll_followers():
+    global follow_cutoff, follow_rows, follow_status
+    load_mine()
+    prefix = "SIM WALK  " if SIM_WALK else ""
+    pos = current_fix()
+    if pos is None:
+        follow_status = "Paused: needs a GPS fix"
+        follow_cutoff = 0
+        return
+    now = time.time()
+    cutoff = follow_cutoff or now - follow_poll_interval
+    resp = api_post("/devices/views/all/devices.json",
+                    {"json": json.dumps({"fields": FOLLOW_FIELDS}), "page": 0, "length": 1000})
+    follow_cutoff = now
+    rows = resp.get("data", []) if isinstance(resp, dict) else resp
+    for d in rows:
+        if (d.get("last_time") or 0) < cutoff - 2:
+            continue
+        key = d.get("key")
+        e = follow_db.get(key)
+        if e is None:
+            e = follow_db[key] = {"places": [], "first": now, "flagged": False}
+        e.update(mac=d.get("mac", "?"), name=d.get("name") or "", phy=d.get("phy", "?"), last=now)
+        if len(e["places"]) < 20 and all(distance_m(pos, p) >= FOLLOW_MIN_SEP_M for p in e["places"]):
+            e["places"].append(pos)
+        if (not e["flagged"] and e["mac"] not in follow_mine
+                and len(e["places"]) >= FOLLOW_MIN_PLACES and e["last"] - e["first"] >= FOLLOW_MIN_SPAN_SEC):
+            e["flagged"] = True
+            raise_follower_alert(e)
+    if len(follow_db) > FOLLOW_MAX_TRACKED:
+        for key, _ in sorted(follow_db.items(), key=lambda kv: kv[1]["last"])[:len(follow_db) - FOLLOW_MAX_TRACKED]:
+            del follow_db[key]
+    rows_out = [dict(e, key=k) for k, e in follow_db.items() if len(e["places"]) >= 2]
+    rows_out.sort(key=lambda e: (e["mac"] in follow_mine, not e["flagged"], -len(e["places"]), -e["last"]))
+    follow_rows = rows_out
+    follow_status = f"{prefix}Watching {len(follow_db)} devices"
+
+def followers_flagged():
+    return sum(1 for e in follow_rows if e["flagged"] and e["mac"] not in follow_mine)
+
+def follow_max_page():
+    return max(0, (len(follow_rows) - 1) // follow_per_page) if follow_rows else 0
+
+def enter_followers_screen():
+    global state, follow_page
+    follow_page = 0
+    state = STATE_FOLLOWERS
+
+def draw_followers():
+    canvas.fill(BLACK)
+    draw_corner_brackets(canvas, RED)
+    draw_scan_dot(canvas, time.time() - start_time, 20, 18)
+    draw_center_text(canvas, "FOLLOWERS", font_med, RED, W // 2, 30)
+    status = follow_status
+    draw_center_text(canvas, status, font_tiny, RED if SIM_WALK or status.startswith("Paused") else GREEN, W // 2, 62)
+    rows = follow_rows
+    if not rows:
+        draw_center_text(canvas, "Nothing following you", font_med, GREEN, W // 2, H // 2 - 30)
+        draw_center_text(canvas, f"Flags a device seen at {FOLLOW_MIN_PLACES}+ places", font_tiny, ORANGE, W // 2, H // 2 + 10)
+        draw_center_text(canvas, f"{FOLLOW_MIN_SEP_M} m apart over {FOLLOW_MIN_SPAN_SEC // 60}+ min while you move", font_tiny, ORANGE, W // 2, H // 2 + 34)
+    y = LIST_TOP
+    for e in rows[follow_page * follow_per_page:(follow_page + 1) * follow_per_page]:
+        mine = e["mac"] in follow_mine
+        is_locked = locked is not None and locked["key"] == e["key"]
+        if mine:
+            color, verdict = (110, 110, 110), "mine"
+        elif e["flagged"]:
+            color, verdict = RED, "FOLLOWING YOU"
+        else:
+            color, verdict = ORANGE, "watching"
+        row_rect = pygame.Rect(10, y, W - 20, FOLLOW_ROW_H - 6)
+        pygame.draw.rect(canvas, (0, 40, 40) if is_locked else (20, 20, 20), row_rect, border_radius=6)
+        pygame.draw.rect(canvas, CYAN if is_locked else color, row_rect, width=3 if is_locked else 1 + (e["flagged"] and not mine), border_radius=6)
+        label = ("◉ " if is_locked else "") + (e["name"] or e["mac"])
+        places = f"{len(e['places'])} places"
+        draw_left_text(canvas, fit_text(label, font_small, W - 70 - font_small.size(places)[0]), font_small, color, 20, y + 6)
+        draw_right_text(canvas, places, font_small, color, W - 20, y + 6)
+        mins = int((e["last"] - e["first"]) // 60)
+        draw_left_text(canvas, fit_text(f"{e['phy']}  {mins} min  {verdict}", font_tiny, W - 40), font_tiny, color, 20, y + 36)
+        y += FOLLOW_ROW_H
+    draw_center_text(canvas, "tap: lock for tracker   hold: mark as mine", font_tiny, ORANGE, W // 2, FOLLOW_LIST_BOTTOM + 14)
+    for rect, label in ((PREV_RECT, "< PREV"), (BACK_RECT, "BACK"), (NEXT_RECT, "NEXT >")):
+        active = not ((label == "< PREV" and follow_page == 0) or (label == "NEXT >" and follow_page >= follow_max_page()))
+        color = ORANGE if active or label == "BACK" else (60, 45, 0)
+        pygame.draw.rect(canvas, color, rect, width=3, border_radius=10)
+        draw_center_text(canvas, label, font_small, color, rect.centerx, rect.centery)
+
+def handle_followers_controls(pos):
+    """Footer buttons fire on DOWN. Returns True if handled."""
+    global state, follow_page
+    if BACK_RECT.collidepoint(pos):
+        state = STATE_MENU
+    elif PREV_RECT.collidepoint(pos):
+        follow_page = max(0, follow_page - 1)
+    elif NEXT_RECT.collidepoint(pos):
+        follow_page = min(follow_max_page(), follow_page + 1)
+    else:
+        return False
+    return True
+
+def follow_row_at(pos):
+    if pos[1] < LIST_TOP or pos[1] >= LIST_TOP + follow_per_page * FOLLOW_ROW_H:
+        return None
+    idx = follow_page * follow_per_page + int((pos[1] - LIST_TOP) // FOLLOW_ROW_H)
+    return idx if idx < len(follow_rows) else None
+
+def resolve_follow_release(idx, duration):
+    """Short tap = lock/unlock for the tracker. Long-press = toggle 'mine'."""
+    global locked, follow_mine
+    rows = follow_rows
+    if idx is None or idx >= len(rows):
+        return
+    e = rows[idx]
+    if duration >= LONG_PRESS_SEC:
+        follow_mine = follow_mine - {e["mac"]} if e["mac"] in follow_mine else follow_mine | {e["mac"]}
+        save_mine()
+    elif locked is not None and locked["key"] == e["key"]:
+        locked = None
+    else:
+        locked = {"key": e["key"], "mac": e["mac"], "name": e["name"]}
+
 def get_menu_buttons():
     scanning = data.get("scanning")
     if scanning is True:
@@ -1106,11 +1326,14 @@ def get_menu_buttons():
         alerts_label, alerts_color = f"Alerts ({alerts_unseen} new)", RED
     else:
         alerts_label, alerts_color = "Alerts", ORANGE
+    flagged = followers_flagged()
+    followers_label = f"Followers ({flagged}!)" if flagged else "Followers"
     return [
         (scan_label, scan_color, "scan"),
         ("Devices", CYAN, "devices"),
         (tracker_label, RED if locked else (80, 20, 20), "tracker"),
         (alerts_label, alerts_color, "alerts"),
+        (followers_label, RED if flagged else ORANGE, "followers"),
         ("GPS", GREEN, "gps"),
         ("Power", RED, "power"),
         ("Back", ORANGE, "back"),
@@ -1233,6 +1456,8 @@ def on_pointer_down(raw_pos):
                         enter_tracker_screen()
                 elif action == "alerts":
                     enter_alerts_screen()
+                elif action == "followers":
+                    enter_followers_screen()
                 elif action == "gps":
                     state = STATE_GPS
                 elif action == "power":
@@ -1264,10 +1489,16 @@ def on_pointer_down(raw_pos):
         return
     if state == STATE_ALERTS:
         handle_alerts_tap(pos)
+        return
+    if state == STATE_FOLLOWERS:
+        if handle_followers_controls(pos):
+            return
+        row_down_idx = follow_row_at(pos)
+        row_down_time = time.time() if row_down_idx is not None else None
 
 def on_pointer_up(raw_pos):
     global row_down_time, row_down_idx
-    if state != STATE_DEVICES or row_down_time is None:
+    if state not in (STATE_DEVICES, STATE_FOLLOWERS) or row_down_time is None:
         row_down_time = None
         row_down_idx = None
         return
@@ -1275,7 +1506,10 @@ def on_pointer_up(raw_pos):
     duration = time.time() - row_down_time
     row_down_time = None
     row_down_idx = None
-    resolve_row_release(idx, duration)
+    if state == STATE_FOLLOWERS:
+        resolve_follow_release(idx, duration)
+    else:
+        resolve_row_release(idx, duration)
 
 def stop_all_sources_on_startup():
     sources = get_sources()
@@ -1287,7 +1521,7 @@ def stop_all_sources_on_startup():
 
 def poll_worker():
     """All network I/O runs here so the render loop never blocks on Kismet or PiSugar."""
-    global last_poll, devices_last_poll, tracker_last_poll, detail_last_poll, scan_request, alerts_last_poll
+    global last_poll, devices_last_poll, tracker_last_poll, detail_last_poll, scan_request, alerts_last_poll, follow_last_poll
     while True:
         if screen_asleep:
             time.sleep(0.25)
@@ -1305,6 +1539,10 @@ def poll_worker():
             if not data["error"] and now - alerts_last_poll >= alerts_poll_interval:
                 alerts_last_poll = now
                 poll_alerts()
+            # follower detection runs on every screen while scanning
+            if not data["error"] and data.get("scanning") and now - follow_last_poll >= follow_poll_interval:
+                follow_last_poll = now
+                poll_followers()
             if state == STATE_DEVICES and now - devices_last_poll >= devices_poll_interval:
                 devices_last_poll = now
                 refresh_devices()
@@ -1380,6 +1618,8 @@ while running:
         draw_gps(elapsed)
     elif state == STATE_ALERTS:
         draw_alerts()
+    elif state == STATE_FOLLOWERS:
+        draw_followers()
     elif state == STATE_POWER:
         if power_pending and now > power_pending_until:
             power_pending = None
