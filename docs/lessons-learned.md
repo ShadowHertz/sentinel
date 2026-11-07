@@ -81,3 +81,17 @@ After a reboot, the UI showed only `Connection refused`. Kismet hadn't crashed; 
 **Fix:** when Kismet is unreachable, the UI checks whether the vault is mounted and shows **VAULT LOCKED: sudo unlock-captures** or **KISMET DOWN: systemctl start kismet**. Since the condition is only checked at start time, unlocking the vault isn't enough: Kismet has to be started afterward.
 
 **Lesson:** `systemctl status` showing `inactive (dead)` with a `Condition:` line means *skipped*, not *failed*. And a raw error message is a debugging task waiting to happen; translate it into the action that fixes it.
+
+## 12. A stacked build cooks itself
+
+Picking the device up after a charging-while-scanning session left a burn. The readings at shutdown: **70.6 °C** on the Pi's main chip and **62 °C** on the battery board's sensor. The chip sits trapped between the Pi and the touchscreen board, the battery board is mounted right against the Pi, and charging adds its own heat on top of the scan load. 62 °C is well past the roughly 45 °C limit for charging a lithium cell.
+
+**Fix (in progress):** low-profile heatsinks on the main chip, RAM and USB controller; spacers between the Pi and the battery board for airflow; and charging only while powered off until the temperatures are back down. A small fan is the next step if the heatsinks aren't enough.
+
+**Lesson:** check temperatures under real load, with everything stacked as it will actually be carried, before calling a build done.
+
+## 13. Check a radio's driver before buying it
+
+The plan was an nRF52840 dongle to pick up the Bluetooth manufacturer data that identifies AirTags. Kismet's capture source for the nRF52840 turned out to handle **Zigbee (802.15.4) only**. It even rejects Bluetooth sniffer firmware and points to the older nRF51822 source instead.
+
+**Lesson:** read the capture tool's source, or its docs, before buying hardware for it.

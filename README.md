@@ -62,8 +62,10 @@ Passive wireless monitoring laws vary by country and state. Use it on your own e
 | Hardware clock (RTC) sync for offline boots | ✅ Installed, offline test pending |
 | Encrypted capture vault + read-only "field mode" root filesystem | ✅ Working |
 | Auto-dim / sleep on this panel | 🔜 Needs hardware verification |
+| Cooling: heatsinks and board spacing | 🔧 In progress |
+| Touch calibration | 🔧 Built, on-device test pending |
 | Enclosure | 🔜 Planned |
-| RTL-SDR, nRF52840, Flipper Zero / ESP32 integration | 🧪 Future |
+| RTL-SDR (433 MHz sensors, tire-pressure IDs) | 🧪 Future |
 
 See the **[build log](docs/build-log.md)** for the full timeline.
 
@@ -115,6 +117,8 @@ The debugging stories behind this build are in **[docs/lessons-learned.md](docs/
 - Testing GPS features indoors with Kismet's virtual GPS source
 - Why the animations stuttered (network calls in the render loop) and the threading fix
 - How a locked vault made Kismet silently skip startup, and the on-screen message that now explains it
+- How the stacked boards trapped enough heat to burn, and the cooling fix
+- Why the nRF52840 was dropped: Kismet only uses it for Zigbee
 
 ## 📁 Repo layout
 

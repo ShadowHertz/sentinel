@@ -13,7 +13,7 @@
 | Battery + RTC | PiSugar 3 Plus, 5000 mAh (Pi 4 version) | Read through `pisugar-server` (TCP `127.0.0.1:8423`). Battery chip at I2C `0x57`, real-time clock at `0x68`. Safe shutdown at 15% |
 | Log storage | 64 GB USB stick, ext4 | Mounted with `nofail` so a missing stick never blocks boot |
 
-**Planned:** RTL-SDR, nRF52840, Flipper Zero and ESP32 integration, enclosure.
+**Planned:** RTL-SDR (Kismet decodes 433 MHz sensors through rtl_433), better cooling, enclosure.
 
 > The first battery board (a PiSugar 3) was dead on arrival: its I2C address flickered in and out between back-to-back scans and it could never boot the Pi. If `i2cdetect -y 1` doesn't show `0x57` steadily, suspect the board before the software.
 

@@ -60,7 +60,15 @@
 - A simulated-walk test mode let the follower logic be tested indoors.
 - The screen now dims after 2 minutes and turns off after 5, up from 30 and 90 seconds.
 
+## Nov 2026 (in progress): cooling and touch calibration
+- **Heat problem found.** After charging while scanning, the device was hot enough to burn: 70.6 °C on the Pi's main chip and 62 °C on the battery board. The stacked layout traps heat, and charging adds more. Until it's fixed, the battery is charged only while the Pi is off. See [lesson 12](lessons-learned.md).
+- **Cooling parts ordered:** low-profile heatsinks for the main chip, RAM and USB controller, and M2.5 standoffs and nuts. The battery board's screws had backed out and cut the power once; the new hardware fixes that and adds spacing for airflow. A 30 mm fan is on hand, but it needs a free USB port for power, since the touchscreen covers the header's 5V pins.
+- **Touch calibration built, on-device test pending.** Power → **Calibrate Touch** shows five crosshairs. The app fits a correction from where the taps land and saves it, so every tap is corrected afterward. It refuses to save inconsistent taps, and with no saved calibration the app behaves exactly as before.
+- **Radio research:** Kismet supports the nRF52840 for Zigbee only, so AirTag identification would need a different route ([lesson 13](lessons-learned.md)). An RTL-SDR, for 433 MHz sensors and tire-pressure IDs, is planned once cooling is done and a USB port is free.
+
 ## Next
+- [ ] Fit heatsinks and spacers, then re-measure temperatures under a 15–20 minute scan
+- [ ] Run the touch calibration on the device
 - [ ] Real-world follower test: GPS fix while actually moving
 - [ ] Finish the hold-to-mark-as-mine test (interrupted when the PiSugar's screws backed out)
 - [ ] Test an offline boot with the RTC

@@ -189,7 +189,24 @@ font_med = pygame.font.SysFont(None, 40)
 font_small = pygame.font.SysFont(None, 26)
 font_tiny = pygame.font.SysFont(None, 22)
 
+TOUCH_CAL_PATH = os.path.expanduser("~/.sentinel-touch-cal.json")
+
+def load_touch_cal():
+    try:
+        with open(TOUCH_CAL_PATH) as f:
+            c = json.load(f)
+        return [float(c[k]) for k in "abcdef"]
+    except Exception:
+        return None
+
+touch_cal = load_touch_cal()
+
 def raw_to_canvas(pos):
+    if touch_cal:
+        a, b, c, d, e, f = touch_cal
+        x, y = pos
+        return (int(round(a * x + b * y + c)), int(round(d * x + e * y + f)))
+    # Uncalibrated: the screen is mounted rotated 180 degrees.
     return ((W - 1) - pos[0], (H - 1) - pos[1])
 
 def draw_center_text(surface, text, font, color, cx, cy):
@@ -294,6 +311,7 @@ STATE_GPS = "gps_screen"
 STATE_POWER = "power"
 STATE_ALERTS = "alerts"
 STATE_FOLLOWERS = "followers"
+STATE_TOUCH_CAL = "touch_cal"
 state = STATE_HOME
 
 power_pending = None  # None, "shutdown", "restart"
@@ -1344,6 +1362,7 @@ def get_power_buttons():
         ("SLEEP SCREEN", CYAN, "sleep"),
         ("RESTART", ORANGE, "restart"),
         ("SHUTDOWN", RED, "shutdown"),
+        ("CALIBRATE TOUCH", GREEN, "calibrate"),
         ("Back", (150, 150, 150), "back"),
     ]
 
@@ -1405,7 +1424,97 @@ def handle_power_tap(pos):
             elif action in ("shutdown", "restart"):
                 power_pending = action
                 power_pending_until = time.time() + 6
+            elif action == "calibrate":
+                enter_touch_cal()
             return
+
+CAL_INSET = 60
+CAL_TARGETS = [
+    (CAL_INSET, CAL_INSET), (W - CAL_INSET, CAL_INSET),
+    (W - CAL_INSET, H - CAL_INSET), (CAL_INSET, H - CAL_INSET),
+    (W // 2, H // 2),
+]
+CAL_MAX_ERR = 25  # px; a worse fit means the taps were inconsistent
+cal_raws = []
+cal_result = None  # None while collecting taps, then (ok, message)
+
+def solve3(m, v):
+    """Solve a 3x3 linear system by Gauss-Jordan elimination; None if singular."""
+    a = [list(row) + [v[i]] for i, row in enumerate(m)]
+    for col in range(3):
+        piv = max(range(col, 3), key=lambda r: abs(a[r][col]))
+        if abs(a[piv][col]) < 1e-9:
+            return None
+        a[col], a[piv] = a[piv], a[col]
+        for r in range(3):
+            if r != col:
+                k = a[r][col] / a[col][col]
+                for c in range(col, 4):
+                    a[r][c] -= k * a[col][c]
+    return [a[i][3] / a[i][i] for i in range(3)]
+
+def fit_affine(raws, targets):
+    """Least-squares fit of canvas = affine(raw). Returns (coeffs, mean error in px) or (None, None)."""
+    ata = [[0.0] * 3 for _ in range(3)]
+    atx, aty = [0.0] * 3, [0.0] * 3
+    for (rx, ry), (tx, ty) in zip(raws, targets):
+        row = (rx, ry, 1.0)
+        for i in range(3):
+            atx[i] += row[i] * tx
+            aty[i] += row[i] * ty
+            for j in range(3):
+                ata[i][j] += row[i] * row[j]
+    px, py = solve3(ata, atx), solve3(ata, aty)
+    if px is None or py is None:
+        return None, None
+    a, b, c, d, e, f = px + py
+    errs = [math.hypot(a * rx + b * ry + c - tx, d * rx + e * ry + f - ty)
+            for (rx, ry), (tx, ty) in zip(raws, targets)]
+    return px + py, sum(errs) / len(errs)
+
+def enter_touch_cal():
+    global state, cal_raws, cal_result
+    cal_raws = []
+    cal_result = None
+    state = STATE_TOUCH_CAL
+
+def handle_cal_tap(raw_pos):
+    global state, touch_cal, cal_result
+    if cal_result is not None:
+        state = STATE_POWER
+        return
+    cal_raws.append(raw_pos)
+    if len(cal_raws) < len(CAL_TARGETS):
+        return
+    coeffs, err = fit_affine(cal_raws, CAL_TARGETS)
+    if coeffs is None or err > CAL_MAX_ERR:
+        cal_result = (False, "Taps were inconsistent. Old settings kept.")
+        return
+    try:
+        with open(TOUCH_CAL_PATH, "w") as f:
+            json.dump(dict(zip("abcdef", coeffs)), f)
+    except OSError:
+        cal_result = (False, "Couldn't save. Is field mode on?")
+        return
+    touch_cal = coeffs
+    cal_result = (True, f"Average error {err:.1f} px")
+
+def draw_touch_cal():
+    canvas.fill(BLACK)
+    if cal_result is not None:
+        ok, msg = cal_result
+        draw_center_text(canvas, "CALIBRATED" if ok else "CALIBRATION FAILED", font_med, GREEN if ok else RED, W // 2, H // 2 - 40)
+        draw_center_text(canvas, msg, font_small, ORANGE, W // 2, H // 2 + 10)
+        draw_center_text(canvas, "TAP ANYWHERE TO GO BACK", font_tiny, ORANGE, W // 2, H // 2 + 60)
+        return
+    tx, ty = CAL_TARGETS[len(cal_raws)]
+    pygame.draw.line(canvas, RED, (tx - 30, ty), (tx + 30, ty), 2)
+    pygame.draw.line(canvas, RED, (tx, ty - 30), (tx, ty + 30), 2)
+    pygame.draw.circle(canvas, RED, (tx, ty), 18, 2)
+    pygame.draw.circle(canvas, RED, (tx, ty), 3)
+    draw_center_text(canvas, "TOUCH CALIBRATION", font_med, CYAN, W // 2, 260)
+    draw_center_text(canvas, f"Tap the center of the target ({len(cal_raws) + 1} of {len(CAL_TARGETS)})", font_small, ORANGE, W // 2, 300)
+    draw_center_text(canvas, "A fingernail or stylus is most accurate", font_tiny, (150, 150, 150), W // 2, 330)
 
 def button_rects():
     rects = []
@@ -1486,6 +1595,9 @@ def on_pointer_down(raw_pos):
         return
     if state == STATE_POWER:
         handle_power_tap(pos)
+        return
+    if state == STATE_TOUCH_CAL:
+        handle_cal_tap(raw_pos)
         return
     if state == STATE_ALERTS:
         handle_alerts_tap(pos)
@@ -1624,8 +1736,11 @@ while running:
         if power_pending and now > power_pending_until:
             power_pending = None
         draw_power()
+    elif state == STATE_TOUCH_CAL:
+        draw_touch_cal()
 
-    draw_battery_indicator(canvas)
+    if state != STATE_TOUCH_CAL:
+        draw_battery_indicator(canvas)
 
     if idle >= IDLE_DIM_SEC:
         canvas.blit(DIM_OVERLAY, (0, 0))
