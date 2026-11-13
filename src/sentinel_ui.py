@@ -272,6 +272,9 @@ def pulse(elapsed, speed=2.2, lo=90, hi=255):
 def draw_battery_indicator(surface):
     batt = data.get("battery")
     if batt is None:
+        # Unreadable battery also means PiSugar's safe shutdown can't work, so say so.
+        if data.get("battery_checked"):
+            draw_right_text(surface, "BATT ?", font_tiny, RED, W - 16, 14)
         return
     color = GREEN if batt > 50 else (ORANGE if batt > 20 else RED)
     charging = data.get("charging")
@@ -388,6 +391,7 @@ def set_scan(cmd):
 
 def poll_kismet():
     data["battery"], data["charging"] = get_battery_status()
+    data["battery_checked"] = True
 
     status = get_status()
     if "_error" in status:
@@ -480,6 +484,9 @@ def draw_home(elapsed):
         else:
             gps_line = "Acquiring fix... (needs sky)"
     draw_center_text(canvas, gps_line, font_small, ORANGE, cx, 570)
+
+    if data.get("battery_checked") and data.get("battery") is None:
+        draw_center_text(canvas, "No battery reading: press PiSugar button", font_small, RED, cx, 612)
 
     scanning = data.get("scanning")
     if scanning is True:

@@ -71,6 +71,7 @@
 - The tracker's spectrum view is now an ECG-style trace: a flat baseline that spikes once for each packet heard, as tall as that packet's signal on a dBm grid, with older beats fading out to the left.
 - The first version showed one spike and then nothing. The Wi-Fi adapter hops through dozens of channels at 5 per second, so a device on one channel is only heard once per pass. Now, while the tracker is open on a Wi-Fi device, the app locks the adapter onto that device's channel through Kismet's `set_channel.cmd`, and restores the original hop list when you leave the tracker or stop scanning. A label shows when the lock is on. See [lesson 14](lessons-learned.md).
 - The trace also shows a dim gray beat when there's no new packet, so it never looks frozen.
+- The battery board's chip can drop off the I2C bus after a power cycle, until its side button is pressed. When that happened, the battery icon simply vanished, and so did low-battery safe shutdown, without any notice. Now the corner shows **BATT ?** in red, and the Home screen says to press the button.
 
 ## Next
 - [x] Fit heatsinks and bolt down the battery board
