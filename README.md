@@ -26,7 +26,7 @@ SENTINEL is a Raspberry Pi 4 in your hand that maps the wireless world around yo
 - **Wi-Fi + Bluetooth LE discovery** through [Kismet](https://www.kismetwireless.net/), using a dedicated monitor-mode adapter
 - **GPS geotagging** of every device it hears
 - **Touchscreen UI** built for the field: start/stop scanning, browse devices, lock onto one
-- **RSSI "heartbeat" tracker**: a pulsing proximity display that goes cyan → green → orange → red as you get closer to a locked device
+- **RSSI "heartbeat" tracker**: a pulsing proximity display that goes cyan → green → orange → red as you get closer to a locked device, plus an ECG-style spectrum view where every spike is a packet heard. While tracking a Wi-Fi device, the scanner locks onto that device's channel so readings arrive continuously
 - **Alerts screen**: shows what Kismet flags, like deauth floods and spoofed access points, with a badge on the Home screen
 - **Follower detection**: flags any device that keeps showing up in different places as you move, a sign that something may be tracking you
 - **Field hotspot** so a phone can SSH in when there's no other network
@@ -119,6 +119,7 @@ The debugging stories behind this build are in **[docs/lessons-learned.md](docs/
 - How a locked vault made Kismet silently skip startup, and the on-screen message that now explains it
 - How the stacked boards trapped enough heat to burn, and the cooling fix
 - Why the nRF52840 was dropped: Kismet only uses it for Zigbee
+- Why a channel-hopping radio can't follow one device, and the channel lock that fixes it
 
 ## 📁 Repo layout
 

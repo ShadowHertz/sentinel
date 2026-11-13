@@ -95,3 +95,11 @@ Picking the device up after a charging-while-scanning session left a burn. The r
 The plan was an nRF52840 dongle to pick up the Bluetooth manufacturer data that identifies AirTags. Kismet's capture source for the nRF52840 turned out to handle **Zigbee (802.15.4) only**. It even rejects Bluetooth sniffer firmware and points to the older nRF51822 source instead.
 
 **Lesson:** read the capture tool's source, or its docs, before buying hardware for it.
+
+## 14. A hopping radio can't follow one device
+
+The tracker's spectrum view drew one spike when it opened, then a flat line. The spikes were honest, one per packet heard, but the Wi-Fi adapter hops through dozens of channels at 5 per second, in shuffled order. A device that stays on one channel only gets heard about once per pass, more than 10 seconds apart.
+
+**Fix:** while the tracker is open on a Wi-Fi device, lock the adapter onto that device's channel with Kismet's `set_channel.cmd` (`{"cmd": "lock", "channel": ...}`). Restore hopping with the saved hop list (`{"cmd": "hop", "channels": [...]}`) when you leave or stop scanning. The exact commands came from Kismet's own web UI code, not from guessing.
+
+**Lesson:** a survey radio and a tracking radio want opposite things. Hop to find a device, then hold still to follow it.

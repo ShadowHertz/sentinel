@@ -429,6 +429,7 @@ def poll_kismet():
                 running_all = False
         data["source_uuids"] = uuids
         data["scanning"] = running_all
+        data["sources"] = sources
 
 def draw_home(elapsed):
     canvas.fill(BLACK)
@@ -659,6 +660,8 @@ def resolve_row_release(idx, duration):
 tracker_signal = None
 tracker_signal_smooth = None
 tracker_last_seen = None
+tracker_phy = None
+tracker_channel = None
 tracker_error = None
 tracker_last_poll = 0
 tracker_poll_interval = 0.5
@@ -671,6 +674,49 @@ tracker_history = deque(maxlen=48)
 TRACKER_MODE_RECT = pygame.Rect(10, 82, W - 20, 54)
 TRACKER_MODE_HIT = pygame.Rect(0, 70, W, 130)
 
+ECG_WINDOW = 12.0  # seconds of history across the screen
+ECG_LEFT, ECG_RIGHT = 20, W - 20
+ECG_TOP, ECG_BOTTOM = 250, H - 190
+ECG_BASE = ECG_TOP + int((ECG_BOTTOM - ECG_TOP) * 0.7)
+ECG_AMP = ECG_BASE - ECG_TOP - 10
+# Phosphor-style fade: older parts of the trace (left side) are dimmed.
+ECG_FADE = pygame.Surface((ECG_RIGHT - ECG_LEFT, ECG_BOTTOM - ECG_TOP + 1), pygame.SRCALPHA)
+for _x in range(ECG_FADE.get_width()):
+    _a = int(220 * (1 - _x / ECG_FADE.get_width()) ** 2)
+    pygame.draw.line(ECG_FADE, (0, 0, 0, _a), (_x, 0), (_x, ECG_FADE.get_height()))
+
+# While the Tracker is open on a Wi-Fi device, the sniffer is locked to that device's
+# channel so its packets arrive continuously instead of once per hop cycle.
+chan_lock = None  # {"uuid", "channel", "hop_channels"} while a lock is held
+
+def set_channel_cmd(uuid, cmd):
+    try:
+        api_post(f"/datasource/by-uuid/{uuid}/set_channel.cmd", {"json": json.dumps(cmd)})
+        return True
+    except Exception as e:
+        print(f"set_channel failed: {e!r}", flush=True)
+        return False
+
+def manage_channel_lock():
+    """Runs in the poll worker: take or release the channel lock to match the current screen."""
+    global chan_lock
+    want = None
+    if (state == STATE_TRACKER and locked is not None and data.get("scanning")
+            and tracker_phy == "IEEE802.11" and tracker_channel):
+        want = str(tracker_channel)
+    if chan_lock and want != chan_lock["channel"]:
+        set_channel_cmd(chan_lock["uuid"], {"cmd": "hop", "uuid": chan_lock["uuid"],
+                                            "channels": chan_lock["hop_channels"]})
+        chan_lock = None
+    if want and chan_lock is None:
+        for s in data.get("sources") or []:
+            if s.get("kismet.datasource.hopping") and want in (s.get("kismet.datasource.channels") or []):
+                uuid = s.get("kismet.datasource.uuid")
+                if set_channel_cmd(uuid, {"cmd": "lock", "uuid": uuid, "channel": want}):
+                    chan_lock = {"uuid": uuid, "channel": want,
+                                 "hop_channels": s.get("kismet.datasource.hop_channels") or []}
+                break
+
 def get_device_by_key(key):
     try:
         return api_get(f"/devices/by-key/{key}/device.json")
@@ -678,7 +724,7 @@ def get_device_by_key(key):
         return {"_error": str(e)}
 
 def poll_tracker():
-    global tracker_signal, tracker_signal_smooth, tracker_last_seen, tracker_error
+    global tracker_signal, tracker_signal_smooth, tracker_last_seen, tracker_error, tracker_phy, tracker_channel
     target = locked
     if target is None:
         return
@@ -691,6 +737,9 @@ def poll_tracker():
         tracker_error = (d or {}).get("_error", "device not found")
         return
     tracker_error = None
+    tracker_phy = d.get("kismet.device.base.phyname")
+    tracker_channel = d.get("kismet.device.base.channel")
+    prev_seen, prev_sig = tracker_last_seen, tracker_signal
     sig = d.get("kismet.device.base.signal", {})
     tracker_signal = sig.get("kismet.common.signal.last_signal")
     tracker_last_seen = d.get("kismet.device.base.last_time")
@@ -699,13 +748,20 @@ def poll_tracker():
             tracker_signal_smooth = tracker_signal
         else:
             tracker_signal_smooth = tracker_signal_smooth * (1 - SMOOTH_ALPHA) + tracker_signal * SMOOTH_ALPHA
-    tracker_history.append(tracker_signal)
+    # A beat on the spectrum trace = Kismet heard a new packet since the last poll.
+    # Real readings are negative dBm; 0 is Kismet's "no reading" placeholder.
+    heard = bool(tracker_signal) and tracker_signal < 0 and (
+        tracker_last_seen != prev_seen or tracker_signal != prev_sig)
+    tracker_history.append((time.time(), tracker_signal, heard))
 
 def enter_tracker_screen():
     global state, tracker_last_poll, tracker_signal, tracker_signal_smooth, tracker_last_seen, tracker_error
+    global tracker_phy, tracker_channel
     tracker_signal = None
     tracker_signal_smooth = None
     tracker_last_seen = None
+    tracker_phy = None
+    tracker_channel = None
     tracker_error = None
     tracker_history.clear()
     tracker_last_poll = 0
@@ -746,6 +802,9 @@ def draw_tracker(elapsed):
 
     pygame.draw.rect(canvas, CYAN, TRACKER_MODE_RECT, width=2, border_radius=8)
     draw_center_text(canvas, f"MODE: {tracker_mode.upper()} (tap to switch)", font_tiny, CYAN, TRACKER_MODE_RECT.centerx, TRACKER_MODE_RECT.centery)
+    lock = chan_lock
+    if lock:
+        draw_center_text(canvas, f"ALFA locked to ch {lock['channel']}", font_tiny, CYAN, W // 2, 152)
 
     stale = tracker_last_seen is not None and (time.time() - tracker_last_seen > STALE_SEC)
     cx, cy = W // 2, H // 2 - 30
@@ -804,6 +863,9 @@ def draw_tracker_spectrum(elapsed):
 
     pygame.draw.rect(canvas, CYAN, TRACKER_MODE_RECT, width=2, border_radius=8)
     draw_center_text(canvas, f"MODE: {tracker_mode.upper()} (tap to switch)", font_tiny, CYAN, TRACKER_MODE_RECT.centerx, TRACKER_MODE_RECT.centery)
+    lock = chan_lock
+    if lock:
+        draw_center_text(canvas, f"ALFA locked to ch {lock['channel']}", font_tiny, CYAN, W // 2, 152)
 
     if tracker_error:
         draw_center_text(canvas, tracker_error[:40], font_tiny, RED, W // 2, 200)
@@ -812,44 +874,55 @@ def draw_tracker_spectrum(elapsed):
     else:
         draw_center_text(canvas, "NO SIGNAL YET", font_med, (120, 120, 120), W // 2, 200)
 
-    graph_top = 250
-    graph_bottom = H - 190
-    cy = (graph_top + graph_bottom) // 2
-    max_half = (graph_bottom - graph_top) // 2 - 10
-    pygame.draw.line(canvas, (50, 50, 50), (20, cy), (W - 20, cy), 1)
+    def ecg_y(dbm):
+        return ECG_BASE - int(closeness(dbm) * ECG_AMP)
+
+    # ECG-paper grid, then the flat baseline the beats rise from.
+    for gx in range(ECG_LEFT + 40, ECG_RIGHT, 40):
+        pygame.draw.line(canvas, (22, 22, 22), (gx, ECG_TOP), (gx, ECG_BOTTOM), 1)
+    for dbm in (-40, -60, -80):
+        pygame.draw.line(canvas, (32, 32, 32), (ECG_LEFT, ecg_y(dbm)), (ECG_RIGHT, ecg_y(dbm)), 1)
+    pygame.draw.line(canvas, (0, 130, 60), (ECG_LEFT, ECG_BASE), (ECG_RIGHT, ECG_BASE), 2)
 
     # Snapshot: the poll worker appends to the deque from another thread.
     history = list(tracker_history)
-    lo, hi = -100, -30
-    samples = [s for s in history if s is not None]
-    if samples:
-        lo = min(samples) - 3
-        hi = max(samples) + 3
-        if hi - lo < 14:
-            mid = (hi + lo) / 2
-            lo, hi = mid - 7, mid + 7
-
-    slot = (W - 40) // tracker_history.maxlen
-    bar_w = max(2, slot - 4)
-    x = W - 20 - slot
-    for s in reversed(history):
-        if s is None:
-            pygame.draw.rect(canvas, (50, 50, 50), (x, cy - 1, bar_w, 2))
+    now = time.time()
+    px_per_sec = (ECG_RIGHT - ECG_LEFT) / ECG_WINDOW
+    last_beat = None
+    for t, dbm, heard in history:
+        if not dbm or dbm >= 0:
+            continue
+        if heard:
+            last_beat = t
+        x = int(ECG_RIGHT - (now - t) * px_per_sec)
+        if x - 7 < ECG_LEFT:
+            continue
+        peak = ecg_y(dbm)
+        amp = ECG_BASE - peak
+        # QRS-style beat: small dip, sharp spike to the reading, deeper dip, back to baseline.
+        pts = [(x - 7, ECG_BASE), (x - 4, ECG_BASE + int(amp * 0.08)), (x - 1, peak),
+               (x + 2, ECG_BASE + int(amp * 0.25)), (x + 5, ECG_BASE)]
+        if heard:
+            bcolor = gradient_color(closeness(dbm))
+            pygame.draw.lines(canvas, tuple(v // 3 for v in bcolor), False, pts, 6)
+            pygame.draw.lines(canvas, bcolor, False, pts, 2)
         else:
-            frac = max(0.0, min(1.0, (s - lo) / (hi - lo)))
-            h = max(3, int(frac * max_half))
-            bcolor = gradient_color(closeness(s))
-            pygame.draw.rect(canvas, bcolor, (x, cy - h, bar_w, h))
-            pygame.draw.rect(canvas, bcolor, (x, cy, bar_w, h))
-            pygame.draw.rect(canvas, (230, 230, 230), (x, cy - h - 2, bar_w, 2))
-            pygame.draw.rect(canvas, (230, 230, 230), (x, cy + h, bar_w, 2))
-        x -= slot
-        if x < 20:
-            break
+            # No new packet since the last poll: a dim beat at the last known reading.
+            pygame.draw.lines(canvas, (70, 70, 70), False, pts, 2)
+
+    canvas.blit(ECG_FADE, (ECG_LEFT, ECG_TOP))
+    for dbm in (-40, -60, -80):
+        draw_left_text(canvas, str(dbm), font_tiny, (110, 110, 110), ECG_LEFT + 2, ecg_y(dbm) - 16)
+
+    # Write head: flashes bright when a packet was just heard.
+    fresh = last_beat is not None and now - last_beat < 0.4
+    pygame.draw.circle(canvas, (210, 255, 225) if fresh else (0, 160, 80), (ECG_RIGHT, ECG_BASE), 6 if fresh else 4)
 
     stale = tracker_last_seen is not None and (time.time() - tracker_last_seen > STALE_SEC)
     if stale and display_signal is not None:
-        draw_center_text(canvas, "waiting for next channel pass...", font_tiny, (150, 150, 150), W // 2, graph_bottom + 22)
+        draw_center_text(canvas, "waiting for next channel pass...", font_tiny, (150, 150, 150), W // 2, ECG_BOTTOM + 22)
+    else:
+        draw_center_text(canvas, "bright = new packet, gray = no new packet yet", font_tiny, (110, 110, 110), W // 2, ECG_BOTTOM + 22)
 
     draw_center_text(canvas, "TAP LOWER SCREEN FOR BACK", font_tiny, ORANGE, W // 2, H - 30)
 
@@ -1661,6 +1734,7 @@ def poll_worker():
             if state == STATE_TRACKER and now - tracker_last_poll >= tracker_poll_interval:
                 tracker_last_poll = now
                 poll_tracker()
+            manage_channel_lock()
             if state == STATE_DEVICE_DETAIL and now - detail_last_poll >= detail_poll_interval:
                 detail_last_poll = now
                 refresh_details()

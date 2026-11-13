@@ -66,8 +66,15 @@
 - **Touch calibration built, on-device test pending.** Power → **Calibrate Touch** shows five crosshairs. The app fits a correction from where the taps land and saves it, so every tap is corrected afterward. It refuses to save inconsistent taps, and with no saved calibration the app behaves exactly as before.
 - **Radio research:** Kismet supports the nRF52840 for Zigbee only, so AirTag identification would need a different route ([lesson 13](lessons-learned.md)). An RTL-SDR, for 433 MHz sensors and tire-pressure IDs, is planned once cooling is done and a USB port is free.
 
+## Nov 13, 2026: tracker spectrum view and channel lock
+- Heatsinks fitted on the main chip, RAM and USB controller, and the battery board is now bolted down with M2.5 hardware. Cold baseline: 43.8 °C on the chip, 32 °C on the battery board. The battery board's charging chips still run hot when charging while scanning (57 °C), so the rule stays: charge while off.
+- The tracker's spectrum view is now an ECG-style trace: a flat baseline that spikes once for each packet heard, as tall as that packet's signal on a dBm grid, with older beats fading out to the left.
+- The first version showed one spike and then nothing. The Wi-Fi adapter hops through dozens of channels at 5 per second, so a device on one channel is only heard once per pass. Now, while the tracker is open on a Wi-Fi device, the app locks the adapter onto that device's channel through Kismet's `set_channel.cmd`, and restores the original hop list when you leave the tracker or stop scanning. A label shows when the lock is on. See [lesson 14](lessons-learned.md).
+- The trace also shows a dim gray beat when there's no new packet, so it never looks frozen.
+
 ## Next
-- [ ] Fit heatsinks and spacers, then re-measure temperatures under a 15–20 minute scan
+- [x] Fit heatsinks and bolt down the battery board
+- [ ] Re-measure temperatures under a 15–20 minute scan on battery, and time a full battery run
 - [ ] Run the touch calibration on the device
 - [ ] Real-world follower test: GPS fix while actually moving
 - [ ] Finish the hold-to-mark-as-mine test (interrupted when the PiSugar's screws backed out)
