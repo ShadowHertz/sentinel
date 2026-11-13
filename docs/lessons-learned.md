@@ -86,7 +86,7 @@ After a reboot, the UI showed only `Connection refused`. Kismet hadn't crashed; 
 
 Picking the device up after a charging-while-scanning session left a burn. The readings at shutdown: **70.6 °C** on the Pi's main chip and **62 °C** on the battery board's sensor. The chip sits trapped between the Pi and the touchscreen board, the battery board is mounted right against the Pi, and charging adds its own heat on top of the scan load. 62 °C is well past the roughly 45 °C limit for charging a lithium cell.
 
-**Fix (in progress):** low-profile heatsinks on the main chip, RAM and USB controller; spacers between the Pi and the battery board for airflow; and charging only while powered off until the temperatures are back down. A small fan is the next step if the heatsinks aren't enough.
+**Fix:** low-profile heatsinks are now fitted on the main chip, RAM and USB controller, and the battery board is bolted down firmly. The battery board's own charging chips still reach 57 °C when charging while scanning, and heatsinks can't safely go on them, so the rule is **charge while off, run unplugged**. A small fan is the next step if under-load temperatures are still high.
 
 **Lesson:** check temperatures under real load, with everything stacked as it will actually be carried, before calling a build done.
 

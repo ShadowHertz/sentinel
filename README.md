@@ -62,7 +62,7 @@ Passive wireless monitoring laws vary by country and state. Use it on your own e
 | Hardware clock (RTC) sync for offline boots | ✅ Installed, offline test pending |
 | Encrypted capture vault + read-only "field mode" root filesystem | ✅ Working |
 | Auto-dim / sleep on this panel | 🔜 Needs hardware verification |
-| Cooling: heatsinks and board spacing | 🔧 In progress |
+| Cooling: heatsinks on the main chip, RAM and USB controller | ✅ Installed, under-load temperatures pending |
 | Touch calibration | 🔧 Built, on-device test pending |
 | Enclosure | 🔜 Planned |
 | RTL-SDR (433 MHz sensors, tire-pressure IDs) | 🧪 Future |
@@ -75,9 +75,9 @@ See the **[build log](docs/build-log.md)** for the full timeline.
 
 | Radio | Role |
 |---|---|
-| Built-in Wi-Fi (`wlan0`) | Home network / SSH — never used for scanning |
+| Built-in Wi-Fi (`wlan0`) | Home network / SSH. Becomes the field hotspot automatically when home Wi-Fi isn't around. Never used for scanning |
 | ALFA MT7612U (`sniffer`) | Monitor-mode capture for Kismet |
-| RTL88x2BU USB dongle (`hotspot`) | Field access point for a phone |
+| RTL88x2BU USB dongle (`hotspot`) | Backup field access point, to be retired once phone SSH over `wlan0` is field-tested |
 
 Full parts list and layout notes: **[docs/hardware.md](docs/hardware.md)**
 

@@ -11,11 +11,15 @@
 | GPS | u-blox 7 USB receiver | Via `gpsd`. **Mounted on a USB extension cable** away from the Wi-Fi antenna (see below) |
 | Bluetooth | Onboard (`hci0`) | BLE capture through Kismet |
 | Battery + RTC | PiSugar 3 Plus, 5000 mAh (Pi 4 version) | Read through `pisugar-server` (TCP `127.0.0.1:8423`). Battery chip at I2C `0x57`, real-time clock at `0x68`. Safe shutdown at 15% |
-| Log storage | 64 GB USB stick, ext4 | Mounted with `nofail` so a missing stick never blocks boot |
+| Cooling | Low-profile aluminum heatsinks: 14×14 mm (main chip), 14×9 mm (RAM), 9×9 mm (USB controller) | Pre-applied thermal tape. They sit in the gap under the touchscreen board, so height matters |
+| Mounting | M2.5 nylon standoffs and nuts | Hold the battery board's spring pins firmly against the Pi's pads. A loose board cuts the power |
+| Log storage | 64 GB USB stick, ext4 | Mounted with `nofail` so a missing stick never blocks boot. Currently unused: Kismet logs now go into the encrypted capture vault |
 
-**Planned:** RTL-SDR (Kismet decodes 433 MHz sensors through rtl_433), better cooling, enclosure.
+**Planned:** RTL-SDR (Kismet decodes 433 MHz sensors through rtl_433), a 30 mm fan (on hand; needs a free USB port for power, since the touchscreen covers the header's 5V pins), enclosure.
 
 > The first battery board (a PiSugar 3) was dead on arrival: its I2C address flickered in and out between back-to-back scans and it could never boot the Pi. If `i2cdetect -y 1` doesn't show `0x57` steadily, suspect the board before the software.
+>
+> The PiSugar 3 Plus works, but its chip can drop off the bus after a power cycle: `0x57` and `0x68` both disappear and `pisugar-server` reports `I2C not connected`. A short press of the board's side button brings it back. The UI shows **BATT ?** when this happens, because low-battery safe shutdown can't work until it does.
 
 ## Three radios, three jobs
 
