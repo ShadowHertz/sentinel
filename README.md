@@ -31,7 +31,7 @@ SENTINEL is a Raspberry Pi 4 in your hand that maps the wireless world around yo
 - **Follower detection**: flags any device that keeps showing up in different places as you move, a sign that something may be tracking you
 - **Field hotspot** so a phone can SSH in when there's no other network
 - **Runs on battery** (PiSugar 3 Plus) with on-screen charge level, clean low-battery shutdown, and a hardware clock for correct timestamps offline
-- **Encrypted capture vault**: logs live in a vault that's locked at every boot; Kismet won't start until it's unlocked
+- **Encrypted capture vault**: logs live in a vault that's locked at every boot; Kismet won't start until it's unlocked. Captures are encrypted at rest with AES-256-GCM (gocryptfs), the symmetric cipher CNSA 2.0 retains for the post-quantum era
 - **Field mode**: a read-only root filesystem, so pulling the power can't corrupt the OS
 
 ## 🛡️ Passive only
