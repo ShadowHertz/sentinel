@@ -65,7 +65,7 @@ Passive wireless monitoring laws vary by country and state. Use it on your own e
 | Cooling: heatsinks on the main chip, RAM and USB controller | ✅ Installed, under-load temperatures pending |
 | Touch calibration | 🔧 Built, on-device test pending |
 | Enclosure | 🔜 Planned |
-| RTL-SDR (433 MHz sensors, tire-pressure IDs) | 🧪 Future |
+| RTL-SDR (433 MHz sensors) | 🧪 Future |
 
 See the **[build log](docs/build-log.md)** for the full timeline.
 
